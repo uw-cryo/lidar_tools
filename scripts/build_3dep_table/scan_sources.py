@@ -31,14 +31,26 @@ def get(url):
     raise RuntimeError(f"unreadable: {url}")
 
 
-def records(name):
-    """Yield every source record from either layout; the list layout batches them."""
-    listing = get(f"{EPT}/{name}/ept-sources/list.json")
-    if isinstance(listing, list) and get(f"{EPT}/{name}/ept-sources/0.json"):
-        for start in range(0, len(listing), 100):
-            chunk = get(f"{EPT}/{name}/ept-sources/{start}.json") or {}
-            yield from chunk.values()
-        return
+def stem(path):
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def current_sources(name, listing):
+    """Stems of the sources in this build, or None if list.json cannot say.
+
+    A rebuild can leave records of an earlier build behind, and those describe
+    nothing in the tree. list.json decides only where its points add up to the
+    resource's."""
+    if not isinstance(listing, list):
+        return None
+    total = get(f"{EPT}/{name}/ept.json")["points"]
+    if abs(sum(s.get("points") or 0 for s in listing) - total) > 0.01 * total:
+        return None
+    return {stem(s["id"]) for s in listing}
+
+
+def keys(name):
+    """Every record key of a resource, batched chunks included."""
     token = None
     while True:
         params = {
@@ -49,15 +61,39 @@ def records(name):
         if token:
             params["continuation-token"] = token
         text = SESSION.get(EPT + "/", params=params, timeout=120).text
-        for key in re.findall(r"<Key>([^<]+\.json)</Key>", text):
-            if not key.endswith("/list.json"):
-                record = get(f"{EPT}/{key}")
-                if isinstance(record, dict):
-                    yield record
+        yield from re.findall(r"<Key>([^<]+\.json)</Key>", text)
         found = re.search(r"<NextContinuationToken>([^<]+)<", text)
         if not found:
             return
         token = found.group(1)
+
+
+def records(name):
+    """Yield every current source record from either layout."""
+    listing = get(f"{EPT}/{name}/ept-sources/list.json")
+    keep = current_sources(name, listing)
+    first = get(f"{EPT}/{name}/ept-sources/0.json")
+    if isinstance(listing, list) and first:
+        if "bounds" in first:
+            # A few builds number one record per file instead of batching by 100
+            for index in range(len(listing)):
+                yield get(f"{EPT}/{name}/ept-sources/{index}.json")
+            return
+        # A stale chunk can outrank the list, so the list length cannot bound them
+        for key in keys(name):
+            if stem(key).isdigit():
+                chunk = get(f"{EPT}/{key}") or {}
+                for source, record in chunk.items():
+                    if keep is None or stem(source) in keep:
+                        yield record
+        return
+    for key in keys(name):
+        if key.endswith(("/list.json", "/manifest.json")):
+            continue
+        if keep is None or stem(key) in keep:
+            record = get(f"{EPT}/{key}")
+            if isinstance(record, dict):
+                yield record
 
 
 def scan(row):
@@ -70,6 +106,7 @@ def scan(row):
         "n_no_grid": 0,
         "n_z_moved": 0,
         "n_z_kept": 0,
+        "n_z_other": 0,
         "n_no_z": 0,
         "grids": {},
     }
@@ -94,6 +131,8 @@ def scan(row):
             )
             if not bounds or minz is None or maxz is None:
                 out["n_no_z"] += 1
+            elif abs(bounds[2] - minz) <= 0.05 and abs(bounds[5] - maxz) <= 0.05:
+                out["n_z_kept"] += 1
             elif (
                 abs(bounds[2] - minz) > 0.05
                 and maxz - minz > 0
@@ -102,7 +141,7 @@ def scan(row):
                 # Moved without a scale: a unit conversion is not a datum shift
                 out["n_z_moved"] += 1
             else:
-                out["n_z_kept"] += 1
+                out["n_z_other"] += 1
         out["status"] = "ok"
     except Exception as exc:  # noqa: BLE001 - a row records any read failure
         out["status"] = f"{type(exc).__name__}: {exc}"[:200]
@@ -118,7 +157,8 @@ if __name__ == "__main__":
     if sys.argv[3:]:
         table = table[table.workunit.isin(sys.argv[3:])]
     seen = set()
-    if os.path.exists(output):
+    # Named workunits are always read again
+    if os.path.exists(output) and not sys.argv[3:]:
         seen = {
             json.loads(line)["workunit"]
             for line in open(output)

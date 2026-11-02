@@ -7,11 +7,13 @@ import os
 import re
 import sys
 import collections
+from itertools import islice
 from multiprocessing import Pool
 import numpy as np
 import pandas as pd
 import pyproj
 import requests
+from scan_sources import records
 
 EPT = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public"
 WM = pyproj.Transformer.from_pipeline(
@@ -25,12 +27,12 @@ def sources(name, k=30):
     if r.ok:
         L = r.json()
         n = len(L)
-        recs = []
         first = requests.get(f"{EPT}/{name}/ept-sources/0.json", timeout=120)
         if first.ok:
-            recs = list(first.json().items())
-        if recs:
-            return "list", n, recs
+            # Current sources only: a rebuild can leave stale records in a chunk
+            recs = list(enumerate(islice(records(name), 100)))
+            if recs:
+                return "list", n, recs
     t = requests.get(
         EPT + "/",
         params={"list-type": "2", "prefix": f"{name}/ept-sources/", "max-keys": "1000"},

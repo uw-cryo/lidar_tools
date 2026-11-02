@@ -142,7 +142,8 @@ for _, c in d[d.ept_name != ""].iterrows():
         v, conf = "mixed", "sources_differ"
     elif any(abs(q) < 3 for q, _ in wins) and any(abs(q - g) < 3 for q, g in wins):
         v, conf = "mixed", "windows_differ"
-    elif v != "unresolved" and (nm or 0) > 2:
+    elif v != "unresolved" and ((x["nm_ft"] if v.startswith("feet") else nm) or 0) > 2:
+        # Feet rows scatter in the meter comparison by construction
         v, conf = "unresolved", f"spread_{conf}"
     # horizontal, EPT against tile
     fx, fy = a.get("fit_x"), a.get("fit_y")
@@ -238,7 +239,7 @@ T = pd.DataFrame(rows)
 meta = read_table("3dep_crs_census.csv")[0]
 header = {
     "table_date": datetime.date.fromtimestamp(
-        os.path.getmtime("probe13.jsonl")
+        os.path.getmtime("scan_sources.jsonl")
     ).isoformat(),
     "census_date": meta["census_date"],
     "groundcontrol": meta["groundcontrol"],

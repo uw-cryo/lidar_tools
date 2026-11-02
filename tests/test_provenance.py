@@ -2,6 +2,7 @@
 
 import sys
 
+import numpy as np
 import pytest
 
 from lidar_tools import census, dsm_functions, provenance
@@ -171,3 +172,18 @@ def test_census_names_its_missing_dependency(monkeypatch):
     monkeypatch.setitem(sys.modules, "groundcontrol", None)
     with pytest.raises(RuntimeError, match="needs groundcontrol"):
         census.census("unused.csv")
+
+
+def test_an_area_with_both_signatures_is_refused():
+    both = np.concatenate([np.full(70, 0.1), np.full(30, -32.0)])
+    with pytest.raises(ValueError, match="two ways"):
+        dsm_functions.raise_if_both_signatures(both, -32.0)
+
+
+def test_a_few_outliers_at_the_other_signature_are_allowed():
+    few = np.concatenate([np.full(95, 0.1), np.full(5, -32.0)])
+    dsm_functions.raise_if_both_signatures(few, -32.0)
+
+
+def test_both_signatures_is_not_tested_where_they_overlap():
+    dsm_functions.raise_if_both_signatures(np.array([0.0, 1.0, 2.0, 2.5]), -2.0)

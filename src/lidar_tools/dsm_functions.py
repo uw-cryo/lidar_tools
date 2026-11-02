@@ -1142,6 +1142,48 @@ def fetch_usgs_13(raster_fn: str, match_grid_da: xr.DataArray) -> xr.DataArray |
     return match_grid_da.squeeze(drop=True).copy(data=out)
 
 
+def raise_if_both_signatures(
+    diffs: np.ndarray,
+    expected_undulation: float,
+    tolerance: float = 3.0,
+    min_share: float = 0.1,
+) -> None:
+    """
+    Refuse an area whose heights match both vertical signatures.
+
+    A mixed build can change its vertical reference inside one area of interest
+    (AOI). The median then picks one side, and one warp cannot be right for both.
+
+    Parameters
+    ----------
+    diffs
+        Finite values of (lidar DSM - reference DEM) over bare/sparse vegetation.
+    expected_undulation
+        Local NAVD88-to-ellipsoid offset N in meters.
+    tolerance
+        Half-width of the acceptance window for both signatures, by default 3.0.
+    min_share
+        Share of the sample each signature must reach, by default 0.1.
+
+    Raises
+    ------
+    ValueError
+        If both signatures reach ``min_share`` of the sample.
+    """
+    if diffs.size == 0 or abs(expected_undulation) <= 2 * tolerance:
+        return
+    geoid = float((np.abs(diffs) <= tolerance).mean())
+    ellipsoid = float((np.abs(diffs - expected_undulation) <= tolerance).mean())
+    if min(geoid, ellipsoid) >= min_share:
+        raise ValueError(
+            f"Vertical datum check failed: {geoid:.0%} of this AOI matches "
+            f"geoid-referenced heights and {ellipsoid:.0%} matches ellipsoidal "
+            f"heights (local geoid {expected_undulation:+.2f} m). The EPT build "
+            "treats this area in two ways, so no single vertical interpretation "
+            "is correct. Split the AOI at the boundary."
+        )
+
+
 class VerticalCheckInconclusive(ValueError):
     """The vertical check could not sample or could not separate the signatures."""
 
@@ -1203,6 +1245,11 @@ def measure_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> d
     print(
         f"Observed difference between {reference} and 3DEP LiDAR DSM over bareground and sparse vegetation surfaces is {median_diff:.2f} m ({valid_count} valid pixels); "
         f"local NAVD88->ellipsoid offset is {expected_undulation:+.2f} m"
+    )
+    raise_if_both_signatures(
+        dem_diff_bare.values[np.isfinite(dem_diff_bare.values)],
+        expected_undulation,
+        tolerance=bare_diff_tolerance,
     )
     out = datum_shift_required(
         median_diff,
