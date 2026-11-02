@@ -14,8 +14,8 @@ Items marked NOT FOUND have no primary source yet. Items marked UNVERIFIED are
 stated by a document but not measured.
 
 Evidence was gathered on 2026-10-28 from the primary sources named in each
-section. The inventory-wide counts come from the census of 2026-10-30 (section
-8), which read all 3,301 WESM rows. The specification texts, the published file headers and the live
+section. The inventory-wide counts come from the census of 2026-10-31 (section
+8), which read all 3,301 WESM rows, and the measurements from the probe of 2026-10-31 (section 9). The specification texts, the published file headers and the live
 metadata were read directly. Nothing in the evidence sections is quoted from
 memory.
 
@@ -58,8 +58,8 @@ The matrix uses the following terms:
 |---|---|---|---|---|---|
 | 1. Vendor LAZ as delivered | The realization the vendor adjusted to. Every Lidar Base Specification (LBS) from v1.3 (2018) through 2025 rev A says the CONUS horizontal datum "will be" NAD 83 "epoch 2010.00, realization of 2011", with "unless otherwise specified by the user and agreed to in advance", and defines "will" as "expected to be met wherever possible" (section 2). Pre-1.3 clauses: NOT FOUND. WESM lists 278 workunits as HARN, including 58 under LBS 1.0, 52 under 1.2, one under 2.0, two under 2.1, four under 2023 rev A and two under 2024 rev A (section 8). UNVERIFIED per project: the vendor delivery itself is not published, only the vendor report. | The CRS in the vendor LAS header and project report. | n/a | NAVD88 with the geoid model named in the header or report (mostly GEOID12A, 12B or 18; Meets rows also include GEOID03 and GEOID09) | Specification text (section 2); vendor project reports |
 | 2. USGS-published LAZ (rockyweb, `s3://usgs-lidar`) | Same as row 1. No evidence of any re-realization at publication: the published header, the per-tile USGS metadata XML and the WESM `horiz_crs` all carry the vendor realization, HARN included, for a 2022 QL1 survey. | LAS 1.4 WKT where the specification applies; older files such as VA_Sandy_2014 are LAS 1.2 with GeoTIFF keys, and the index reports both as `proj:wkt2`. Examples: NAD83(HARN) / UTM 14N + NAVD88 Geoid12B; NAD83 / UTM 18N + NAVD88 (bare, 2014); NAD83 / Conus Albers (bare, 2018). Of 2,451 readable published indexes, 15 mix realizations across files, 50 have some files with no CRS and 119 have no CRS at all. Header realization equals WESM `horiz_crs` in 2,275 of 2,328 comparable workunits (section 8). Some non-2011 headers carry `TOWGS84[0,0,0,0,0,0,0]`: 56 of 208 HARN and 13 of 370 bare NAD83 in a first-file pilot. | Pass-through. No USGS document describes a re-projection or re-realization at publication (NOT FOUND after a targeted search). One published file carries the vendor's own software and system-ID strings and the vendor report's exact CRS (section 3). | As row 1, named in the WKT: NAVD88 height plus geoid name | Published `.vpc` per workunit records `proj:wkt2` per file (section 3); per-tile metadata XML; WESM |
-| 3. EPT (`s3://usgs-lidar-public`) | Taken to be the same numbers as row 2, relabeled. The 2,283 resources were built with Entwine 2.1.0 (1,363) or 2.0.0 (917), plus one each of 2.2.0, 2.3.0 and 0.0.0. Only the 2.1.0 source was read. That build reprojected each file from its header CRS to EPSG:3857 through PDAL `filters.reprojection`, which calls GDAL `OGRCoordinateTransformation`. The NAD83-family to WGS 84 step was a null datum tie: some HARN headers say `TOWGS84[0,0,0]` explicitly, EPSG:3857 is `+nadgrids=@null`, and products built from EPT on the null-tie reading match the USGS 1 m tiles built from the LAZ to 2 mm on two NAD83(2011) workunits built with 2.1.0 (section 4). Most HARN and bare-NAD83 EPT was built with 2.0.0, so the null tie is UNVERIFIED for those headers. Z passed through the same 3D call with no vertical CRS declared. Z is in meters for the one ftUS-header workunit checked (NM_MRCOG_B1_2018); the other ftUS headers are unchecked. | `srs: {authority: EPSG, horizontal: 3857, wkt: WGS 84 / Pseudo-Mercator}` on every resource read. No vertical key. The input realization is NOT preserved anywhere in `ept.json`, `ept-build.json` or `ept-sources` (those also say 3857). | Null-tie relabel NAD83(x) to WGS 84, then web Mercator forward. GDAL/PROJ versions at build time: NOT FOUND (Entwine 2.1.0 is pinned by `ept-build.json`; its Docker image floats libgdal and libproj). | Undeclared. Taken to be the survey's NAVD88 and geoid; section 9 measures this per workunit | Entwine 2.1.0 `config.cpp` and PDAL `ReprojectionFilter.cpp` (section 4); `ept.json` and `ept-build.json` fetched for all 2,283 resources; a measured comparison on two workunits (section 4) |
-| 4. USGS 1 m DEM tiles (prd-tnm `1m/Projects`) | Same realization as row 2 (built from the published LAZ; no transform statement anywhere). UNVERIFIED that no re-realization happens in the DEM build. | GeoTIFF `NAD83 / UTM zone NN` (EPSG:269NN), bare NAD83, for NAD83(2011), HARN and bare-NAD83 source workunits alike (all 947 of the 975 project directories that listed tiles; first, middle and last tile, 2,826 tiles). FGDC XML: "in conformance with the North American Datum of 1983 (NAD83)". No realization, no epoch, no vertical CRS in the GeoTIFF. | Gridding from row 2 in the row-2 projected CRS; label dropped to bare NAD83. | XML: "referenced to the North American Vertical Datum of 1988 (NAVD88)"; geoid not stated in the tile metadata | Tile labels read for every project directory (section 5); tile metadata XML |
+| 3. EPT (`s3://usgs-lidar-public`) | Taken to be the same numbers as row 2, relabeled. The 2,283 resources were built with Entwine 2.1.0 (1,363) or 2.0.0 (917), plus one each of 2.2.0, 2.3.0 and 0.0.0. Only the 2.1.0 source was read. That build reprojected each file from its header CRS to EPSG:3857 through PDAL `filters.reprojection`, which calls GDAL `OGRCoordinateTransformation`. The NAD83-family to WGS 84 step was a null datum tie: some HARN headers say `TOWGS84[0,0,0]` explicitly, EPSG:3857 is `+nadgrids=@null`, and products built from EPT on the null-tie reading match the USGS 1 m tiles built from the LAZ to 2 mm on two NAD83(2011) workunits built with 2.1.0 (section 4). Most HARN and bare-NAD83 EPT was built with 2.0.0, whose source was not read, but the build records show a null tie at 2,234 of 2,237 joined resources across both versions (section 9). Z passed through the same 3D call with no vertical CRS declared, so a geoid grid named in a source vertical CRS was applied. Z became meters where a header declared feet, and stayed in feet where a header labeled feet as meters (section 9). | `srs: {authority: EPSG, horizontal: 3857, wkt: WGS 84 / Pseudo-Mercator}` on every resource read. No vertical key. The input realization is NOT preserved anywhere in `ept.json`, `ept-build.json` or `ept-sources` (those also say 3857). | Null-tie relabel NAD83(x) to WGS 84, then web Mercator forward. GDAL/PROJ versions at build time: NOT FOUND (Entwine 2.1.0 is pinned by `ept-build.json`; its Docker image floats libgdal and libproj). | Undeclared. Measured per resource (section 9): orthometric at 2,116 of 2,237, ellipsoidal at 60, feet labeled as meters at 15, mixed at 4 and unresolved at 42. Do not take it from the source label | Entwine 2.1.0 `config.cpp` and PDAL `ReprojectionFilter.cpp` (section 4); `ept.json` and `ept-build.json` fetched for all 2,283 resources; a measured comparison on two workunits (section 4) |
+| 4. USGS 1 m DEM tiles (prd-tnm `1m/Projects`) | Taken to be the same as row 2 (built from the published LAZ; no transform statement anywhere). Measured against EPT (section 9), most workunits show no realization shift. At 12 HARN workunits the tile and EPT differ by the HARN to WGS 84 Helmert, and which form carries it is not settled. | GeoTIFF `NAD83 / UTM zone NN` (EPSG:269NN), bare NAD83, for NAD83(2011), HARN and bare-NAD83 source workunits alike (all 947 of the 975 project directories that listed tiles; first, middle and last tile, 2,826 tiles). FGDC XML: "in conformance with the North American Datum of 1983 (NAD83)". No realization, no epoch, no vertical CRS in the GeoTIFF. | Gridding from row 2, reprojected to UTM where the source is in another CRS; label dropped to bare NAD83. No document states a datum step (section 10). | XML: "referenced to the North American Vertical Datum of 1988 (NAVD88)"; geoid not stated in the tile metadata | Tile labels read for every project directory (section 5); tile metadata XML |
 | 5a. lidar_tools output from EPT | Row 3 content, transformed from the WESM-declared realization to the output CRS. | Output CRS as requested (NAD83(2011) UTM 3D, or ITRF/WGS 84 realizations at epoch). | Source declared as Pseudo-Mercator on the WESM `horiz_crs` base (HARN, NSRS2007, bare NAD83 or 2011); PROJ ranked pipeline, AOI-scoped, no ballpark, recorded in processing metadata and enforced with `gdalwarp -ct`. Bare NAD83 to 2011 is four NADCON5 grids; HARN to 2011 is three; NSRS2007 to 2011 is one. Section 6 gives the values per location and per workunit. | Declared geoid grids required (GEOID12B swapped in explicitly when EPSG supersession hides it) | lidar_tools `geodesy.py`, `pdal_pipeline.py` and its datum-realization documentation |
 | 5b. lidar_tools output from local LAZ | Row 2 content, transformed from the LAS header CRS. | As 5a. | PDAL `filters.reprojection` with `out_srs` set to the output and `in_srs` set to the user WKT when `--src-crs` is given, otherwise the header CRS as PDAL reads it; the preflight is run and recorded only when a source CRS is supplied; same PROJ route family as 5a when header and WESM agree. | From the header compound CRS | lidar_tools `dsm_functions.py` |
 
@@ -224,8 +224,8 @@ This section reports read-only source research from 2026-10-28.
   NV_ClarkCo_2_B22, as measured on 2026-10-26 by an internal comparison. A
   Helmert tie would have shown as about 1 m. (a) and (b) are primary sources.
   (c) is measured, but on NAD83(2011) workunits only. Section 9 extends the
-  measurement to HARN, bare-NAD83 and 2.0.0 workunits. Only that measurement
-  pins the build-time GDAL behavior for those headers.
+  check to HARN, bare-NAD83 and 2.0.0 workunits through the build records and
+  the tile comparison.
 
 ## 5. Row 4: USGS 1 m DEM tiles
 
@@ -398,9 +398,8 @@ Whether the peak is physically real is UNVERIFIED.
 
 The census is the `lidar-tools census` command. It reads labels. Agreement
 between labels shows consistency and says nothing about whether the coordinates
-are in the declared realization. The census does not replace the per-run
-vertical check, because EPT declares no vertical CRS and there is no label to
-look up. Section 9 measures that instead.
+are in the declared realization, and EPT declares no vertical CRS for it to
+read. Section 9 measures that instead, and a run checks its table against the AOI.
 
 The inputs are small remote files:
 
@@ -431,7 +430,7 @@ restate whether the header is bare. Each row keeps its WESM fields and index
 ETag, so a later run re-reads only changed rows, refreshes EPT and 1 m columns,
 and keeps workunits gone from WESM as `removed`.
 
-The census of 2026-10-30 covers all 3,301 WESM rows with no read errors:
+The census of 2026-10-31 covers all 3,301 WESM rows with no read errors:
 
 | measure | all rows | Meets |
 |---|---|---|
@@ -500,47 +499,89 @@ agreed in advance rather than mislabels, but only a measurement can decide. The
 other 116 HARN and bare declarations in Meets are pre-1.3 or draft-specification
 collections.
 
-## 9. A measured probe per workunit
+## 9. The measured vertical and horizontal probe
 
-The probe answers what labels cannot. It reads small windows of EPT ground
-points and compares them with the USGS 1 m tile, or with the Copernicus 30 m DEM
-(COP30) where no tile joins. It reports these measures for each workunit:
+The probe answers what labels cannot. It ran over every workunit with an EPT resource, 2,237 of them, between 2026-10-30 and 2026-11-02. Its result is the packaged table `src/lidar_tools/data/3dep_ept_provenance.csv`, one row per EPT resource, and `scripts/build_3dep_table` rebuilds it.
 
-- The median vertical difference and its spread. These show whether EPT heights
-  are orthometric or ellipsoidal, because the two differ by the local geoid
-  height.
-- A height scale from a line fit, which catches a feet-versus-meters error.
-- A horizontal offset between EPT and the tile, from a fit of the vertical
-  difference to the tile's surface gradient, with a leave-one-window-out
-  uncertainty.
+It has three independent parts:
 
-The comparison needs an explicit null datum tie. PROJ's own route from EPSG:3857
-to a bare NAD83 UTM code can chain NADCON5 grids. In testing, that route moved
-points by 0.06 m east and 0.28 m north at one Arkansas position and produced
-offsets close to the NADCON5 shift at most bare-NAD83 sites tested. That route therefore manufactures
-the signal being looked for. NAD83(2011) control workunits exposed the artifact,
-and every result must include them.
+- The EPT build record. `ept-sources` holds each source file's CRS, its header ranges and its bounds after the build's transform. Comparing those shows what the build did to the coordinates, with no points read.
+- The vertical measurement. Ground points from eight 300 m windows, placed on real points from the EPT root node, are compared with the USGS 1/3 arc-second DEM (`dz_13_m`). A reference in the survey's own orthometric datum separates orthometric from ellipsoidal heights by the local geoid height. Rows that could not be classed get a second pass in meters and in feet.
+- The tile comparison. Where a 1 m tile joins, EPT ground points are compared with the tile (`dz_tile_m`), and a fit of that difference to the tile's surface gradient gives a horizontal offset of tile minus EPT, with a leave-one-window-out uncertainty.
+- The source scan. Every current source record of every resource, 7,166,350 in all, is read for a geoid grid in its CRS and for a height change in its bounds. A build can treat its sources differently, so a sample cannot rule that out. A rebuild can also leave records of an earlier build behind, so `list.json` decides which records count wherever its point total matches `ept.json`.
 
-The probe compares two USGS products, so it does not test whether a declaration
-is true. That needs the external control named in rule 4. A horizontal offset
-near zero shows the tile and EPT carry the same numbers. An offset about the size
-of the NADCON5 shift would show that one of the two forms carried a transform.
-Low-slope ground limits the horizontal fit, and the noise floor comes from the
-NAD83(2011) controls.
+The comparison needs an explicit null datum tie. PROJ's own route from EPSG:3857 to a bare NAD83 UTM code can chain NADCON5 grids. In testing, that route moved points by 0.06 m east and 0.28 m north at one Arkansas position and produced offsets close to the NADCON5 shift at most bare-NAD83 sites tested. That route therefore manufactures the signal being looked for. NAD83(2011) control workunits exposed the artifact.
 
-A full-resolution spot check then follows on workunits chosen from the probe,
-with these rules:
+### Vertical results
 
-- Build the lidar_tools digital terrain model (DTM) from EPT and from the
-  published LAZ for the same AOI in the source header's own CRS, and require an
-  empty grid list in the preflight record. An output CRS on the bare NAD83 label
-  would add one NADCON5 leg to a HARN source and manufacture a difference.
-- Compare EPT with LAZ directly and each with the tile, using
-  `gdalwarp -r average -ovr NONE` from full resolution and a Nuth and Kääb (2011)
-  aspect fit on sloped ground with the conditioning gate on.
-- Choose sites by expected shift against fit precision, across bare NAD83 and
-  HARN, Entwine 2.0.0 and 2.1.0, and headers with and without `TOWGS84`. A HARN
-  site with a 0.02 m expected shift cannot discriminate on 2 km x 2 km.
+| `ept_vertical` | all | Meets or variance | what it means |
+|---|---|---|---|
+| `orthometric` | 2,116 | 1,533 | geoid-referenced heights: NAVD88 in CONUS, and at 18 rows with no NAVD88 geoid grid (Hawaii, Puerto Rico, Guam, CNMI and one in Alaska), heights within 3 m of the USGS DEM's local datum |
+| `ellipsoidal_geoid_applied_at_build` | 58 | 12 | the build's transform moved Z by the geoid height |
+| `ellipsoidal_source` | 2 | 0 | the source CRS is ellipsoidal |
+| `feet_as_meters_geoid_applied` | 14 | 4 | heights in feet labeled as meters, minus a geoid height in meters |
+| `feet_as_meters` | 1 | 0 | heights in feet labeled as meters |
+| `mixed` | 4 | 1 | parts of the resource differ, so no single verdict holds |
+| `unresolved` | 42 | 20 | the record and the points do not settle it, or the points scatter too much to trust their median (a normalized median absolute deviation over 2 m, 25 rows) |
+
+The cause of most non-orthometric rows is in the source label. A source vertical CRS whose WKT names a geoid grid through a `PROJ4_GRIDS` extension (`g2012a_conus.gtx`) made the build apply that geoid. Of the 76 resources with such a source, 56 are ellipsoidal, 14 are feet with the geoid applied, three are mixed, three are unresolved and none is orthometric. A NAVD88 label on the source therefore does not mean NAVD88 in the EPT. Two ellipsoidal rows name no grid: MI_31Co_Lenawee_2017 and TX_Eastern_B2_Z14_2018.
+
+Four resources are mixed. ARRA_CA_GOLDENGATE_2010 is the largest: 286 of its 1,160 sources name a grid, all at or south of about 37.78 N, so most of San Francisco is ellipsoidal and the area to the north is orthometric, a 32.5 m difference inside one resource. IN_Central_MarionCo_2016 and NY_FEMA_R2_Seneca_2012 each have one such source. At CO_DENVER_2008 the sources look alike, but the measurement windows show both signatures. A first version of the table read only 100 sources per resource and pooled the windows, and it called Golden Gate orthometric.
+
+The build record and the point measurement agree at 2,186 rows. A further 25 agree at the median and are unresolved because of their scatter. The rest are 17 unresolved rows where they disagree or the points could not be measured, four mixed rows, three rows whose build bounds disagree with the points (below), one orthometric row with no usable record (IL_WestCentral_2017) and one where the local geoid is too small to separate the two cases (AK_JUNEAU_2012). As checks, the 1/3 arc-second measurement and the tile measurement differ by a median of 0.000 m with a normalized median absolute deviation of 0.025 m over 1,459 workunits, and they class 1,443 workunits with a separable geoid the same way with no exception. A separate pass compared per-file Z extremes in the published index with EPT Z extremes in the same box. At 42 of 48 ellipsoidal-at-build rows the two differ within 0.5 m of the geoid height, and at the other six within 1.3 m. Nine of 10 feet rows also fall within 0.5 m of it. So where checked, the published LAZ keeps its orthometric heights and the change is in the EPT. At 16 control rows they differ by a median of 0 and at most 1.14 m.
+
+Build bounds alone can mislead. AK_SELandslides_1_D22, FL_Peninsular_FDEM_Highlands_2018 and MA_CentralEastern_1_2021 have bounds moved by 5 to 29 m, while their points agree with the DEM within 0.3 m. The table calls them orthometric from the points, and treats the build record as evidence rather than proof.
+
+### Horizontal results
+
+The build records show a null tie at 2,234 resources, within 0.01 m, including 885 of the 887 built with Entwine 2.0.0 and every HARN and bare-NAD83 row with a usable record. Two have no usable record. One, WI_WASHINGTONCO_2006, shows an offset from a NAD27 source.
+
+| tile against EPT, `tile_vs_ept` | workunits |
+|---|---|
+| agrees within 0.25 m | 1,033 |
+| diagonal offset of 0.25 to 0.5 m | 23 |
+| offset matches the HARN to WGS 84 Helmert | 12 |
+| offset unexplained | 22 |
+| not resolved, flat or noisy | 369 |
+| no tile compared | 778 |
+
+The noise floor comes from the 998 resolved NAD83(2011) workunits: a median of 0.04 m, a 95th percentile of 0.19 m and a 99th percentile of 0.42 m. Bare NAD83 has about the same median at 51 workunits, 0.06 m against a median expected NADCON5 shift of 0.31 m, but a wider tail: a 95th percentile of 0.82 m, with eight of the 51 unexplained. At most of those surveys EPT and the tile carry the same numbers, so neither form applied a realization shift to the other. The tail is open, and VT_Rutland_Lot8_2013 sits near the expected shift.
+
+The exception is 12 HARN workunits: eight of KS_Statewide 2018, IN_Central_Wayne_2016, NM_MRCOG_B1_2018 and WA_CentralWildfire_1 and 2_D22. Their tile sits about 1 m from the EPT, within a median of 0.03 m and a maximum of 0.09 m of the EPSG "NAD83(HARN) to WGS 84 (3)" Helmert at that position. Their build records show a null tie, which points at the tile. That does not settle it, because the probe read no LAZ at these sites, compared one tile per workunit, and relied on a build record that misleads elsewhere. The other 20 resolved HARN workunits show no such shift. Do not compare these surveys' 1 m tiles with their EPT without allowing for the difference.
+
+All of this compares USGS products with each other, so it does not test whether a declaration is true. That needs the external control named in rule 4. The 22 unexplained offsets are open. The epoch column records policy only: NAD83(2011) carries its 2010.0 realization epoch, and nothing else declares one.
+
+### How lidar_tools uses the table
+
+A row describes a resource, and a run covers one area, so a run with `ept_vertical` left at `auto` uses both. It reads the live ETag of the resource's `ept.json`, looks up the row, and compares the built mosaic with the USGS 1/3 arc-second DEM, or with COP30 where no tile exists, over bare and sparse vegetation. The choice is recorded under `ept_vertical_decision` in the processing metadata. An explicit `ept_vertical` overrides all of this.
+
+| situation | result |
+|---|---|
+| Row and check agree | The run continues |
+| Row and check disagree | The run stops |
+| The check cannot decide: too few bare pixels, or no geoid grid or too small a geoid to separate the two cases | The row decides |
+| No usable row: missing, changed or unreadable ETag, mixed or unresolved | The check decides, and the run stops if it cannot |
+| Heights in feet | The run stops before any tile, because neither warp gives a correct height, unless the ETag has changed, which sends the run to the check |
+
+The run also stops if at least 10 percent of the sample matches each signature, because no one warp suits an AOI that crosses a boundary inside a mixed build. A smaller share passes, and that part of the AOI is then wrong by the geoid height.
+
+The check took 2.8 to 4.1 s on three real AOIs of about 1 km. It reads a decimated grid of at most 1024 px on a side, and it has not been timed on a large AOI.
+
+Five AOIs and five over Golden Gate exercised these cases at 2 m with an output in NAD83(2011). The agreeing rows finished within 0.1 m of the DEM plus the geoid height over all land cover at three ellipsoidal AOIs and 0.06 m at an orthometric AOI over bare ground. Golden Gate over San Francisco took the check's ellipsoidal answer with no second geoid applied, a row restored to the first version's verdict stopped there on disagreement, an AOI crossing the boundary stopped with 81 and 11 percent at the two signatures, a Marin AOI with no bare pixels stopped because neither side could decide, and a Point Reyes AOI took the check's orthometric answer and finished 0.07 m from the DEM plus the geoid height. This is one AOI per case, not a survey of the inventory.
+
+The table changes no horizontal treatment. Runs keep the WESM base (section 10).
+
+### Refreshing the table
+
+A row goes stale when USGS rebuilds a resource. A run then has only the check, so it stops where the check cannot decide and loses the agreement test elsewhere. New resources behave the same way. All 2,237 ETags matched on 2026-11-02. `scripts/build_3dep_table` rebuilds the table, and its README gives the order.
+
+### A full-resolution spot check
+
+A full-resolution spot check remains to be done on workunits chosen from the probe, with these rules:
+
+- Build the lidar_tools digital terrain model (DTM) from EPT and from the published LAZ for the same AOI in the source header's own CRS, and require an empty grid list in the preflight record. An output CRS on the bare NAD83 label would add one NADCON5 leg to a HARN source and manufacture a difference.
+- Compare EPT with LAZ directly and each with the tile, using `gdalwarp -r average -ovr NONE` from full resolution and a Nuth and Kääb (2011) aspect fit on sloped ground with the conditioning gate on.
+- Choose sites by expected shift against fit precision, across bare NAD83 and HARN, Entwine 2.0.0 and 2.1.0, and headers with and without `TOWGS84`. A HARN site with a 0.02 m expected shift cannot discriminate on 2 km x 2 km.
 
 ## 10. Open items
 
@@ -550,13 +591,17 @@ with these rules:
   (NGTOC) does to the horizontal datum when it builds the 1 m DEM is NOT FOUND.
   The 1 m specification page is a 404. The vendor-to-tile change for
   WA_KingCo_1_2021 goes from NAD83(2011) State Plane ftUS compound to UTM 10N
-  meters labeled bare NAD83, and it shows a reprojection happens. Whether the
-  reprojection includes a realization step is UNVERIFIED. The section 9 spot
-  check measures the realization step.
+  meters labeled bare NAD83, and it shows a reprojection happens. Section 9
+  finds a tile and EPT difference at 12 HARN workunits and none at most others,
+  and the document that would explain it is still missing.
 - The 1 m product specification statement on realization: NOT FOUND.
 - Build-time GDAL/PROJ versions for the EPT: NOT FOUND. The measurements in
   section 9 replace the versions.
-- Which of WESM and the header wins for the 53 workunits where they differ: rule
-  1 says the header, and lidar_tools uses WESM.
+- The header wins where it differs from WESM, at 53 workunits, 37 with EPT. The
+  table's `best_realization` follows the header. lidar_tools still uses WESM for
+  EPT runs, and those 37 stay on it until a measurement supports the change.
+- The 22 unexplained horizontal offsets and the 42 unresolved vertical rows in
+  section 9.
+- The full-resolution spot check in section 9.
 - The SlideRule server override facts in section 5b come from an internal audit
   of the server's CRS routes. The public record is this page.

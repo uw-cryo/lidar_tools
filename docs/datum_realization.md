@@ -39,7 +39,7 @@ Geodetic Survey (NGS).
 | NAD83(HARN)         | three NADCON5 grids     | 0.02 m | 0.14 m   | 0.29 m |
 | bare NAD83 (1986)   | four NADCON5 grids      | 0.31 m | 0.72 m   | 3.41 m |
 
-The sizes come from the census of 2026-10-30, computed with PROJ 9.7.1 at the
+The sizes come from the census of 2026-10-31, computed with PROJ 9.7.1 at the
 median position of each workunit under its header realization. Elsewhere the
 shifts can be larger: HARN to NAD83(2011) reaches about 0.9 m on the California
 coast (table and grid statistics in docs/3dep_datum_provenance.md, section 6).
@@ -82,9 +82,11 @@ step cannot alias into an apparent horizontal shift. Issues #44 and #97 track
 the measured check and the project-vs-project difference maps that would expose
 the offset.
 
-A label census does not replace the per-run vertical check. The function
-`confirm_3dep_vertical` measures the built mosaic against the Copernicus 30 m
-DEM, and EPT declares no vertical CRS for a table to look up.
+Labels do not settle the vertical reference either, because EPT declares no
+vertical CRS. A run therefore compares a measured table keyed to the EPT
+build with `measure_3dep_vertical` on the built mosaic. The two must agree, and
+each decides where the other cannot. The table, its results and the full set of
+cases are in docs/3dep_datum_provenance.md, section 9.
 
 ## Where the rule lives
 

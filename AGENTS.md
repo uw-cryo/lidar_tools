@@ -46,10 +46,15 @@ shared verbatim with `run` and flattened to top-level CLI flags.
   datum realization of each 3DEP product form is defined once, in
   docs/3dep_datum_provenance.md (this repo owns it; its section 7 rule
   text changes only with dshean's approval). The `census` command reads
-  labels and verifies nothing, and it does not replace the per-run
-  vertical check. A pyproj route from EPSG:3857 to a bare NAD83 code can
-  chain NADCON5 grids, so write a null tie out as a pipeline when
-  comparing EPT with a tile. Before calling any datum
+  labels and verifies nothing, and only it needs groundcontrol (dev
+  environment). A run's EPT vertical reference comes from two sources that must
+  agree: the measured table
+  `src/lidar_tools/data/3dep_ept_provenance.csv` through `provenance.py`,
+  keyed to the `ept.json` ETag, and a live check of the AOI (a mixed build
+  differs by area, so the table cannot replace the check);
+  `scripts/build_3dep_table` rebuilds the table. A pyproj route from
+  EPSG:3857 to a bare NAD83 code can chain NADCON5 grids, so write a null
+  tie out as a pipeline when comparing EPT with a tile. Before calling any datum
   step unguarded, run `preflight_vertical_transform` on the real CRS pair
   and read the route in the run's processing metadata. See
   docs/datum_realization.md.
