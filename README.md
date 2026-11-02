@@ -86,6 +86,7 @@ lidar-tools rasterize --help  # options for one command
 | `merge` | Merge a batch's per-project products into per-product VRT composites (priority order, no resampling), normalizing intensity to a common range. |
 | `preview` | Write a one-page preview figure (shaded relief, scale bar, processing footer) for a run or for every project in a batch. |
 | `fetch-reports` | Stage each project's vendor QA/QC, survey and mapping reports plus the USGS vertical-accuracy checkpoints next to its products. |
+| `census` | Read the CRS each 3DEP product form declares for every WESM workunit into one table: published header, WESM, EPT build and 1 m tile label. Re-reads only what USGS changed. It reports labels and does not verify them. |
 | `report-metrics` | Extract standardized metrics (acquisition period, tested vertical/horizontal accuracy, point density) from those reports into one record per project, with per-number source evidence. |
 
 ### Multi-project workflow

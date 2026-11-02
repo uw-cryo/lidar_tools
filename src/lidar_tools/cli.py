@@ -5,6 +5,7 @@ A CLI following https://packaging.python.org/en/latest/guides/creating-command-l
 import cyclopts
 
 from .catalog import fetch_reports, search
+from .census import census
 from .driver import rasterize
 from .merge import merge
 from .preview import preview
@@ -27,6 +28,7 @@ app = cyclopts.App()
 app.command(group=_endtoend, sort_key=0)(run)
 app.command(group=_discovery, sort_key=0)(search)
 app.command(group=_discovery, sort_key=1)(prepare)
+app.command(group=_discovery, sort_key=2)(census)
 app.command(group=_processing, sort_key=0)(rasterize)
 app.command(group=_processing, sort_key=1)(merge)
 app.command(group=_inspection, sort_key=0)(preview)
