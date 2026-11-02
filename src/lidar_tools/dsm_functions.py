@@ -8,11 +8,13 @@ import shapely
 import geopandas as gpd
 import requests
 import rasterio
+import rasterio.vrt
 import xarray as xr
 import rioxarray
 import pystac_client
 import numpy as np
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -26,6 +28,10 @@ import os
 gdal.UseExceptions()
 
 odc.stac.configure_rio(cloud_defaults=True)
+
+USGS_13_URL = (
+    "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current"
+)
 
 
 def nearest_floor(x: int | float, a: int | float) -> int | float:
@@ -1084,21 +1090,83 @@ def fetch_cop30(raster_fn: str, match_grid_da: xr.DataArray = None) -> xr.DataAr
     return cop_da
 
 
-def confirm_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> bool:
+def usgs_13_tile_names(lon_min, lat_min, lon_max, lat_max) -> list[str]:
+    """Names of the USGS 1/3 arc-second DEM tiles covering a lon/lat box."""
+    names = []
+    for lon in range(math.floor(lon_min), math.ceil(lon_max)):
+        for lat in range(math.floor(lat_min), math.ceil(lat_max)):
+            north = lat + 1
+            names.append(
+                f"{'n' if north >= 0 else 's'}{abs(north):02d}"
+                f"{'w' if lon < 0 else 'e'}{abs(lon):03d}"
+            )
+    return names
+
+
+def fetch_usgs_13(raster_fn: str, match_grid_da: xr.DataArray) -> xr.DataArray | None:
     """
-    Check if the 3DEP LiDAR DSM is with respect to geoid or ellipsoid by comparing it with COP30 EGM2008 DEM
+    Read the USGS 1/3 arc-second DEM on a raster's grid, or None where no tile exists.
+
+    The DEM is bare earth in the survey's orthometric datum, so a geoid-referenced
+    source differs from it by much less than from a global DEM. The windowed
+    warp reads only what the grid needs.
+    """
+    with rasterio.open(raster_fn) as dataset:
+        bounds = rasterio.warp.transform_bounds(
+            dataset.crs, "EPSG:4326", *dataset.bounds
+        )
+    out = np.full(match_grid_da.shape[-2:], np.nan, dtype="float32")
+    for tile in usgs_13_tile_names(*bounds):
+        try:
+            source = rasterio.open(f"/vsicurl/{USGS_13_URL}/{tile}/USGS_13_{tile}.tif")
+        except rasterio.errors.RasterioIOError:
+            continue
+        with (
+            source,
+            rasterio.vrt.WarpedVRT(
+                source,
+                crs=match_grid_da.rio.crs,
+                transform=match_grid_da.rio.transform(),
+                width=out.shape[1],
+                height=out.shape[0],
+                resampling=rasterio.enums.Resampling.bilinear,
+                nodata=np.nan,
+                dtype="float32",
+            ) as warped,
+        ):
+            values = warped.read(1)
+        out = np.where(np.isfinite(out), out, values)
+    # A tile can open and still miss the AOI, so test for values, not tiles
+    if not np.isfinite(out).any():
+        return None
+    return match_grid_da.squeeze(drop=True).copy(data=out)
+
+
+class VerticalCheckInconclusive(ValueError):
+    """The vertical check could not sample or could not separate the signatures."""
+
+
+def measure_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> dict:
+    """
+    Measure whether an EPT-built raster is geoid- or ellipsoid-referenced.
+
+    Compares it over bare and sparse vegetation with the USGS 1/3 arc-second DEM,
+    or with COP30 EGM2008 where no 1/3 arc-second tile exists.
 
     Parameters
     ----------
     raster_fn : str
         Path to the raster file.
     bare_diff_tolerance : float, optional
-        Tolerance for the difference between COP30 EGM2008 and 3DEP LiDAR DSM over bareground and sparse vegetation surfaces, by default 3.0.
+        Half-width of the acceptance window around each signature, by default 3.0.
 
     Returns
     -------
-    bool
-        True if the 3DEP LiDAR DSM is with respect to geoid, False otherwise.
+    dict
+        ``geoid_referenced``, the ``reference`` DEM, ``median_diff_m``,
+        ``valid_count``, ``expected_undulation_m`` and ``separable``, which is
+        False where the local geoid is too small for the acceptance windows of
+        the two signatures to be disjoint.
     """
 
     from lidar_tools import geodesy
@@ -1109,11 +1177,15 @@ def confirm_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> b
     # ample for a robust median datum decision
     lidar_da = _open_decimated_dataarray(raster_fn)
     worldcover_da = fetch_worldcover(raster_fn, lidar_da)
-    cop30_da = fetch_cop30(raster_fn, lidar_da)
-    lidar_da_masked, worldcover_da_masked, cop30_da_masked = common_mask(
-        [lidar_da, worldcover_da, cop30_da], apply=True
+    reference = "USGS 1/3 arc-second DEM"
+    reference_da = fetch_usgs_13(raster_fn, lidar_da)
+    if reference_da is None:
+        reference = "COP30 EGM2008"
+        reference_da = fetch_cop30(raster_fn, lidar_da)
+    lidar_da_masked, worldcover_da_masked, reference_da_masked = common_mask(
+        [lidar_da, worldcover_da, reference_da], apply=True
     )
-    dem_diff = lidar_da_masked - cop30_da_masked
+    dem_diff = lidar_da_masked - reference_da_masked
     ## Mask out bare and sparse vegetation class
     bare_sparse_mask = worldcover_da_masked == 60
     dem_diff_bare = dem_diff.where(bare_sparse_mask, np.nan)
@@ -1129,7 +1201,7 @@ def confirm_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> b
     ).transform(cx, cy)
     expected_undulation = geodesy.navd88_offset(lon, lat)
     print(
-        f"Observed difference between COP30 EGM2008 and 3DEP LiDAR DSM over bareground and sparse vegetation surfaces is {median_diff:.2f} m ({valid_count} valid pixels); "
+        f"Observed difference between {reference} and 3DEP LiDAR DSM over bareground and sparse vegetation surfaces is {median_diff:.2f} m ({valid_count} valid pixels); "
         f"local NAVD88->ellipsoid offset is {expected_undulation:+.2f} m"
     )
     out = datum_shift_required(
@@ -1139,7 +1211,7 @@ def confirm_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> b
         tolerance=bare_diff_tolerance,
     )
     if out:
-        # this means that both COP30 and 3DEP LiDAR DSM are with respect to geoid
+        # this means that 3DEP LiDAR DSM is with respect to geoid
         print(
             "Looks like the 3DEP height estimates are with respect to geoid, will apply vertical datum shift to return heights with respect to ellipsoid"
         )
@@ -1148,7 +1220,14 @@ def confirm_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> b
         print(
             "Looks like the 3DEP height estimates are already with respect to ellipsoid, geoid to ellipsoid transformation will not be attempted"
         )
-    return out
+    return {
+        "geoid_referenced": out,
+        "reference": reference,
+        "median_diff_m": median_diff,
+        "valid_count": valid_count,
+        "expected_undulation_m": expected_undulation,
+        "separable": abs(expected_undulation) > 2 * bare_diff_tolerance,
+    }
 
 
 def datum_shift_required(
@@ -1159,7 +1238,7 @@ def datum_shift_required(
     min_valid_pixels: int = 100,
 ) -> bool:
     """
-    Decide whether heights are geoid-referenced from a DSM-minus-COP30 sample.
+    Decide whether heights are geoid-referenced from a DSM-minus-reference sample.
 
     Three-state decision: the sample must match one of the two physically
     expected signatures, otherwise it is an error. A simple two-state test
@@ -1171,7 +1250,7 @@ def datum_shift_required(
     Parameters
     ----------
     median_diff
-        Median of (lidar DSM - COP30/EGM2008) over bare/sparse-vegetation pixels.
+        Median of (lidar DSM - reference DEM) over bare/sparse-vegetation pixels.
     valid_count
         Number of valid pixels contributing to the median.
     expected_undulation
@@ -1191,17 +1270,27 @@ def datum_shift_required(
 
     Raises
     ------
+    VerticalCheckInconclusive
+        If the sample is too small or no geoid grid separates the signatures.
     ValueError
-        If the sample is too small, or the median matches NEITHER signature
-        (unexplained offset) — never guess in that state.
+        If the median matches NEITHER signature (unexplained offset) — never
+        guess in that state.
     """
     if valid_count < min_valid_pixels or np.isnan(median_diff):
-        raise ValueError(
+        raise VerticalCheckInconclusive(
             f"Vertical datum check failed: only {valid_count} valid bare/sparse-vegetation "
-            "(ESA WorldCover class 60) pixels overlap the DSM and COP30 - cannot reliably "
+            "(ESA WorldCover class 60) pixels overlap the DSM and reference DEM - cannot reliably "
             "determine whether heights are geoid- or ellipsoid-referenced for this AOI. "
             "Override the source vertical interpretation explicitly (ept_vertical) or use "
             "per-survey WESM metadata instead of this empirical check."
+        )
+    if expected_undulation == 0.0:
+        # PROJ returns 0.0 outside the geoid grids (Hawaii, Puerto Rico, Guam),
+        # and the two signatures then coincide
+        raise VerticalCheckInconclusive(
+            "Vertical datum check failed: no NAVD88 geoid grid covers this AOI, so "
+            "geoid-referenced and ellipsoidal heights cannot be told apart. Override "
+            "with ept_vertical='geoid'/'ellipsoid' if the source vertical datum is known."
         )
     if abs(median_diff) <= tolerance:
         return True

@@ -676,6 +676,14 @@ def census(
     partial
         JSONL path that holds finished rows, so an interrupted run resumes.
     """
+    try:
+        import groundcontrol  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError(
+            "lidar-tools census needs groundcontrol for its CRS classifier. Run it "
+            "in the dev environment (pixi run -e dev lidar-tools census ...). No "
+            "other command needs groundcontrol."
+        ) from exc
     rows, wesm_sha = read_wesm(wesm_source)
     n_wesm = len(rows)
     if workunits:
