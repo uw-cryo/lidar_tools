@@ -175,15 +175,35 @@ def test_census_names_its_missing_dependency(monkeypatch):
 
 
 def test_an_area_with_both_signatures_is_refused():
-    both = np.concatenate([np.full(70, 0.1), np.full(30, -32.0)])
+    both = np.concatenate([np.full(700, 0.1), np.full(300, -32.0)])
     with pytest.raises(ValueError, match="two ways"):
-        dsm_functions.raise_if_both_signatures(both, -32.0)
+        dsm_functions.raise_if_sample_splits(both, -32.0)
 
 
 def test_a_few_outliers_at_the_other_signature_are_allowed():
-    few = np.concatenate([np.full(95, 0.1), np.full(5, -32.0)])
-    dsm_functions.raise_if_both_signatures(few, -32.0)
+    few = np.concatenate([np.full(950, 0.1), np.full(50, -32.0)])
+    dsm_functions.raise_if_sample_splits(few, -32.0)
+
+
+def test_a_part_in_feet_is_refused_though_the_median_passes():
+    # 500 m of terrain in feet reads about 1,140 m high
+    feet = np.concatenate([np.full(800, 0.1), np.full(200, 1140.0)])
+    with pytest.raises(ValueError, match="feet labeled as meters"):
+        dsm_functions.raise_if_sample_splits(feet, -32.0)
+
+
+def test_a_part_in_feet_is_refused_where_the_geoid_is_small():
+    feet = np.concatenate([np.full(800, 0.1), np.full(200, 1140.0)])
+    with pytest.raises(ValueError, match="feet labeled as meters"):
+        dsm_functions.raise_if_sample_splits(feet, -2.0)
 
 
 def test_both_signatures_is_not_tested_where_they_overlap():
-    dsm_functions.raise_if_both_signatures(np.array([0.0, 1.0, 2.0, 2.5]), -2.0)
+    dsm_functions.raise_if_sample_splits(np.full(1000, 1.0), -2.0)
+
+
+def test_a_small_sample_stays_with_the_inconclusive_path():
+    small = np.array([0.1] * 60 + [-32.0] * 10)
+    dsm_functions.raise_if_sample_splits(small, -32.0)
+    with pytest.raises(dsm_functions.VerticalCheckInconclusive):
+        dsm_functions.datum_shift_required(0.1, small.size, -32.0)

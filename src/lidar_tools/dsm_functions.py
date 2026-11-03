@@ -1142,17 +1142,21 @@ def fetch_usgs_13(raster_fn: str, match_grid_da: xr.DataArray) -> xr.DataArray |
     return match_grid_da.squeeze(drop=True).copy(data=out)
 
 
-def raise_if_both_signatures(
+def raise_if_sample_splits(
     diffs: np.ndarray,
     expected_undulation: float,
     tolerance: float = 3.0,
     min_share: float = 0.1,
+    min_valid_pixels: int = 100,
+    far: float = 50.0,
 ) -> None:
     """
-    Refuse an area whose heights match both vertical signatures.
+    Refuse an area whose heights do not share one vertical reference.
 
     A mixed build can change its vertical reference inside one area of interest
     (AOI). The median then picks one side, and one warp cannot be right for both.
+    A part in feet labeled as meters matches neither signature, so a part far
+    from both counts as well.
 
     Parameters
     ----------
@@ -1163,24 +1167,42 @@ def raise_if_both_signatures(
     tolerance
         Half-width of the acceptance window for both signatures, by default 3.0.
     min_share
-        Share of the sample each signature must reach, by default 0.1.
+        Share of the sample a second population must reach, by default 0.1.
+    min_valid_pixels
+        Smallest sample worth testing, by default 100, as in ``datum_shift_required``.
+    far
+        Distance from both signatures that no real surface change explains, in
+        meters, by default 50.0.
 
     Raises
     ------
     ValueError
-        If both signatures reach ``min_share`` of the sample.
+        If two populations each reach ``min_share`` of the sample.
     """
-    if diffs.size == 0 or abs(expected_undulation) <= 2 * tolerance:
+    if diffs.size < min_valid_pixels:
         return
-    geoid = float((np.abs(diffs) <= tolerance).mean())
-    ellipsoid = float((np.abs(diffs - expected_undulation) <= tolerance).mean())
-    if min(geoid, ellipsoid) >= min_share:
+    override = (
+        "Split the AOI at the boundary, or set ept_vertical if the source is known."
+    )
+    geoid = np.abs(diffs) <= tolerance
+    ellipsoid = np.abs(diffs - expected_undulation) <= tolerance
+    beyond = (np.abs(diffs) > far) & (np.abs(diffs - expected_undulation) > far)
+    if beyond.mean() >= min_share:
         raise ValueError(
-            f"Vertical datum check failed: {geoid:.0%} of this AOI matches "
-            f"geoid-referenced heights and {ellipsoid:.0%} matches ellipsoidal "
-            f"heights (local geoid {expected_undulation:+.2f} m). The EPT build "
-            "treats this area in two ways, so no single vertical interpretation "
-            "is correct. Split the AOI at the boundary."
+            f"Vertical datum check failed: {beyond.mean():.0%} of the bare pixels in "
+            f"this AOI sit over {far:.0f} m from both the geoid-referenced and the "
+            f"ellipsoidal signature (local geoid {expected_undulation:+.2f} m). Part "
+            f"of the EPT may hold feet labeled as meters. {override}"
+        )
+    if abs(expected_undulation) <= 2 * tolerance:
+        return
+    if min(geoid.mean(), ellipsoid.mean()) >= min_share:
+        raise ValueError(
+            f"Vertical datum check failed: {geoid.mean():.0%} of the bare pixels in this "
+            f"AOI match geoid-referenced heights and {ellipsoid.mean():.0%} match "
+            f"ellipsoidal heights (local geoid {expected_undulation:+.2f} m). The EPT "
+            f"build treats this area in two ways, so no single vertical interpretation "
+            f"is correct. {override}"
         )
 
 
@@ -1246,7 +1268,7 @@ def measure_3dep_vertical(raster_fn: str, bare_diff_tolerance: float = 3.0) -> d
         f"Observed difference between {reference} and 3DEP LiDAR DSM over bareground and sparse vegetation surfaces is {median_diff:.2f} m ({valid_count} valid pixels); "
         f"local NAVD88->ellipsoid offset is {expected_undulation:+.2f} m"
     )
-    raise_if_both_signatures(
+    raise_if_sample_splits(
         dem_diff_bare.values[np.isfinite(dem_diff_bare.values)],
         expected_undulation,
         tolerance=bare_diff_tolerance,

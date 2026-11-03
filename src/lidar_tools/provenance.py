@@ -83,7 +83,7 @@ def ept_vertical_decision(ept_name: str, etag: str | None = None) -> dict:
     dict
         A record for the processing metadata. ``source`` is "table" when the
         row applies and "live_check" otherwise, with the cause in ``reason``.
-        ``geoid_referenced`` is True for NAVD88 heights, False for ellipsoidal
+        ``geoid_referenced`` is True for geoid-referenced heights, False for ellipsoidal
         heights and None when the table cannot say. ``usable`` is False for
         heights in feet, which no warp branch handles correctly. An unreadable
         ETag keeps that refusal, because the build has most likely not changed.
