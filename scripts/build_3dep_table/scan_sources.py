@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 from multiprocessing import Pool
 
 import pandas as pd
@@ -18,17 +19,22 @@ SESSION = requests.Session()
 SESSION.mount("https://", requests.adapters.HTTPAdapter(max_retries=5))
 
 
-def get(url):
-    for _ in range(4):
+def fetch(url, **params):
+    """One reply, waiting out an outage, or RuntimeError once it lasts too long."""
+    for attempt in range(9):
         try:
-            reply = SESSION.get(url, timeout=120)
+            reply = SESSION.get(url, params=params, timeout=120)
         except requests.RequestException:
-            continue
-        if reply.ok:
-            return reply.json()
-        if reply.status_code == 404:
-            return None
+            reply = None
+        if reply is not None and (reply.ok or reply.status_code == 404):
+            return reply
+        time.sleep(min(2**attempt, 120))
     raise RuntimeError(f"unreadable: {url}")
+
+
+def get(url):
+    reply = fetch(url)
+    return reply.json() if reply.ok else None
 
 
 def stem(path):
@@ -60,7 +66,10 @@ def keys(name):
         }
         if token:
             params["continuation-token"] = token
-        text = SESSION.get(EPT + "/", params=params, timeout=120).text
+        reply = fetch(EPT + "/", **params)
+        # A failed page would otherwise end the listing and pass as complete
+        reply.raise_for_status()
+        text = reply.text
         yield from re.findall(r"<Key>([^<]+\.json)</Key>", text)
         found = re.search(r"<NextContinuationToken>([^<]+)<", text)
         if not found:
@@ -166,10 +175,12 @@ if __name__ == "__main__":
         }
     todo = [dict(r) for _, r in table.iterrows() if r["workunit"] not in seen]
     print("todo", len(todo), flush=True)
+    failed = 0
     with Pool(workers) as pool, open(output, "a") as handle:
         for done, result in enumerate(pool.imap_unordered(scan, todo), 1):
             handle.write(json.dumps(result) + "\n")
             handle.flush()
+            failed += result["status"] != "ok"
             print(
                 done,
                 result["workunit"],
@@ -177,3 +188,5 @@ if __name__ == "__main__":
                 result["status"][:40],
                 flush=True,
             )
+    # Failed rows are recorded, and a clean exit must not hide them
+    sys.exit(1 if failed else 0)

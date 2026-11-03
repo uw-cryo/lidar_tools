@@ -34,6 +34,8 @@ op = pyproj.transformer.TransformerGroup(
     4152, 4326, always_xy=True, allow_ballpark=True
 ).transformers[1]
 assert "WGS 84 (3)" in op.description
+# Feet verdicts come only from this pass, so an empty one changes them silently
+assert X, "pass3.jsonl is empty"
 
 
 def enu(lon, lat):
@@ -133,15 +135,29 @@ for _, c in d[d.ept_name != ""].iterrows():
     # all, and the windows catch an area the pooled median hides.
     s = S[w]
     assert s["status"] == "ok", w
-    wins = [
+    pairs = [
         (q, g)
         for q, g in zip(p.get("win_med") or [], p.get("win_geoid") or [])
-        if q is not None and g is not None and abs(g) >= 6
+        if q is not None and g is not None
     ]
-    if (s["n_grid"] and s["n_no_grid"]) or (s["n_z_moved"] and s["n_z_kept"]):
+    wins = [(q, g) for q, g in pairs if abs(g) >= 6]
+    if (
+        (s["n_grid"] and s["n_no_grid"])
+        or (s["n_z_moved"] and s["n_z_kept"])
+        # Scaled and unscaled sources: a part in feet can be labeled as meters
+        or (s["n_z_other"] and s["n_z_kept"])
+    ):
         v, conf = "mixed", "sources_differ"
     elif any(abs(q) < 3 for q, _ in wins) and any(abs(q - g) < 3 for q, g in wins):
         v, conf = "mixed", "windows_differ"
+    elif (
+        v not in ("unresolved",)
+        and not v.startswith("feet")
+        and any(abs(q) > 50 and abs(q - g) > 50 for q, g in pairs)
+    ):
+        # No surface change explains this, and an unseen part in feet would.
+        # Feet rows are far from both by construction.
+        v, conf = "unresolved", "window_far_from_both"
     elif v != "unresolved" and ((x["nm_ft"] if v.startswith("feet") else nm) or 0) > 2:
         # Feet rows scatter in the meter comparison by construction
         v, conf = "unresolved", f"spread_{conf}"
