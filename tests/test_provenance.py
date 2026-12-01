@@ -207,3 +207,35 @@ def test_a_small_sample_stays_with_the_inconclusive_path():
     dsm_functions.raise_if_sample_splits(small, -32.0)
     with pytest.raises(dsm_functions.VerticalCheckInconclusive):
         dsm_functions.datum_shift_required(0.1, small.size, -32.0)
+
+
+@pytest.mark.parametrize("excess", [4.0, 20.0, 45.0])
+def test_a_part_in_feet_on_low_ground_is_refused(excess):
+    # 2 to 20 m of terrain in feet reads 4 to 45 m high, short of any far limit
+    feet = np.concatenate([np.full(700, 0.1), np.full(300, excess)])
+    with pytest.raises(ValueError, match="feet labeled as meters"):
+        dsm_functions.raise_if_sample_splits(feet, -27.0)
+
+
+def test_a_part_in_feet_is_refused_in_an_ellipsoidal_build():
+    feet = np.concatenate([np.full(700, -27.0), np.full(300, -7.0)])
+    with pytest.raises(ValueError, match="feet labeled as meters"):
+        dsm_functions.raise_if_sample_splits(feet, -27.0)
+
+
+def test_a_surface_that_dropped_is_not_called_feet():
+    # an open pit 80 m deep over 15 percent of the bare ground
+    pit = np.concatenate([np.full(850, 0.1), np.full(150, -80.0)])
+    dsm_functions.raise_if_sample_splits(pit, -17.0)
+
+
+def test_buildings_in_the_bare_class_pass():
+    # two real urban AOIs held 8 and 10 percent of bare pixels 3 to 50 m high
+    urban = np.concatenate([np.full(850, 0.1), np.full(150, 12.0)])
+    dsm_functions.raise_if_sample_splits(urban, -27.0)
+
+
+def test_a_far_part_needs_only_the_small_share():
+    feet = np.concatenate([np.full(850, 0.1), np.full(150, 1140.0)])
+    with pytest.raises(ValueError, match="feet labeled as meters"):
+        dsm_functions.raise_if_sample_splits(feet, -27.0)

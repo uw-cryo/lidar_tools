@@ -1149,14 +1149,18 @@ def raise_if_sample_splits(
     min_share: float = 0.1,
     min_valid_pixels: int = 100,
     far: float = 50.0,
+    near_share: float = 0.25,
 ) -> None:
     """
     Refuse an area whose heights do not share one vertical reference.
 
     A mixed build can change its vertical reference inside one area of interest
     (AOI). The median then picks one side, and one warp cannot be right for both.
-    A part in feet labeled as meters matches neither signature, so a part far
-    from both counts as well.
+    A part in feet labeled as meters reads about 2.28 times its height too high,
+    so it sits above both signatures by any amount from a few meters upward.
+    Buildings and trees inside the bare class do the same up to tens of meters
+    (8 and 10 percent of the sample at two real urban AOIs), so an excess below
+    ``far`` needs the larger ``near_share`` before it stops a run.
 
     Parameters
     ----------
@@ -1171,13 +1175,18 @@ def raise_if_sample_splits(
     min_valid_pixels
         Smallest sample worth testing, by default 100, as in ``datum_shift_required``.
     far
-        Distance from both signatures that no real surface change explains, in
-        meters, by default 50.0.
+        Excess in meters that no building or canopy explains, by default 50.0.
+    near_share
+        Share of the sample that must sit above the main signature by more than
+        ``tolerance`` when the excess is below ``far``, by default 0.25.
 
     Raises
     ------
     ValueError
-        If two populations each reach ``min_share`` of the sample.
+        If ``min_share`` of the sample lies more than ``far`` above the main
+        signature, if ``near_share`` lies more than ``tolerance`` above it and
+        matches neither, or if
+        each signature holds ``min_share`` of the sample.
     """
     if diffs.size < min_valid_pixels:
         return
@@ -1186,13 +1195,19 @@ def raise_if_sample_splits(
     )
     geoid = np.abs(diffs) <= tolerance
     ellipsoid = np.abs(diffs - expected_undulation) <= tolerance
-    beyond = (np.abs(diffs) > far) & (np.abs(diffs - expected_undulation) > far)
-    if beyond.mean() >= min_share:
+    # Only the high side counts: feet raise heights, and a surface that dropped
+    # since the reference DEM (a pit, ice loss) is real change, not a unit error.
+    # The signature holding more of the sample is the base the excess is measured from.
+    base = 0.0 if geoid.sum() >= ellipsoid.sum() else expected_undulation
+    above = (diffs > base + tolerance) & ~geoid & ~ellipsoid
+    far_above = diffs > base + far
+    if far_above.mean() >= min_share or above.mean() >= near_share:
         raise ValueError(
-            f"Vertical datum check failed: {beyond.mean():.0%} of the bare pixels in "
-            f"this AOI sit over {far:.0f} m from both the geoid-referenced and the "
-            f"ellipsoidal signature (local geoid {expected_undulation:+.2f} m). Part "
-            f"of the EPT may hold feet labeled as meters. {override}"
+            f"Vertical datum check failed: {above.mean():.0%} of the bare pixels in "
+            f"this AOI sit more than {tolerance:.0f} m above the signature most of the "
+            f"sample matches and match neither (local geoid {expected_undulation:+.2f} m, "
+            f"median excess {float(np.median(diffs[above]) - base):.1f} m). Part of the EPT "
+            f"may hold feet labeled as meters. {override}"
         )
     if abs(expected_undulation) <= 2 * tolerance:
         return
