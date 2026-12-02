@@ -15,7 +15,7 @@ os.environ.setdefault("PROJ_NETWORK", "ON")
 # off => heights silently wrong by the ~31 m geoid undulation in CONUS)
 os.environ.setdefault("PROJ_ONLY_BEST_DEFAULT", "YES")
 
-from lidar_tools import catalog, dsm_functions, geodesy
+from lidar_tools import catalog, dsm_functions, geodesy, provenance
 from pyproj import CRS
 import numpy as np
 from pathlib import Path
@@ -491,10 +491,13 @@ def rasterize_project(
         Suppress dask progress bar (useful for CI logs)
     ept_vertical
         Vertical interpretation of the EPT source heights: 'auto' decides
-        empirically per run (bare-ground sample vs COP30); 'geoid' (NAVD88
-        orthometric) or 'ellipsoid' skip the empirical check when the
-        source datum is known (e.g. from per-survey metadata) or when the
-        check cannot sample reliably (steep terrain, snow, small AOIs).
+        empirically per run (bare-ground sample vs the USGS 1/3 arc-second
+        DEM, or COP30 where it has no tile) and from the measured provenance
+        table when the EPT build matches its row. The two must agree, and the
+        table decides where the sample cannot. 'geoid' (NAVD88 orthometric)
+        or 'ellipsoid' skip both when the source datum is known
+        (e.g. from per-survey metadata) or when the check cannot sample
+        reliably (steep terrain, snow, small AOIs).
     geoid_override
         'declared' (default) REQUIRES the survey's declared production
         geoid grids for the vertical transform — the run hard-fails rather
@@ -868,6 +871,7 @@ def rasterize_project(
     # any tiling — a bare == join silently yields 0 readers for most of
     # the pre-2018 archive. The WESM record above keeps the workunit name;
     # only the reader join uses the resolved EPT name.
+    table_vertical = None
     if input == "EPT_AWS" and process_specific_3dep_survey is not None:
         # the batch driver passes its already-loaded index; a direct API
         # call fetches it here
@@ -897,6 +901,21 @@ def rasterize_project(
             outdir, "ept_resolution", ept_resolution, filename_prefix=filename_prefix
         )
         process_specific_3dep_survey = resolved_ept_name
+        if ept_vertical == "auto":
+            # Fail before any tile is built when the measured table says no
+            # warp branch gives a correct height
+            table_vertical = provenance.ept_vertical_decision(resolved_ept_name)
+            if not table_vertical["usable"]:
+                raise ValueError(
+                    f"EPT resource {resolved_ept_name} holds heights in feet "
+                    "labeled as meters, in all or in part "
+                    f"({table_vertical['verdict']}, "
+                    f"{table_vertical['verdict_basis']}, see "
+                    "docs/3dep_datum_provenance.md section 9). Neither the "
+                    "geoid nor the ellipsoid warp gives a correct height "
+                    "there, so use the published LAZ, or set ept_vertical "
+                    "after checking that the AOI lies outside the part in feet."
+                )
 
     # TODO: create EPT for local laz for common workflow? https://github.com/uw-cryo/lidar_tools/issues/14#issuecomment-3076045321
     # SB note: The main reason for seperate EPT and local laz pipelines is the difference in projection handling, not much due to difference in file formats.
@@ -1256,18 +1275,50 @@ def rasterize_project(
         print("*********Reprojecting rasters****")
         # This is hardcoded for dsm_mos_fn, but we could have dtm fn
         reproject_truth_val = False
+        vertical_record: dict = {"source": "override", "ept_vertical": ept_vertical}
         if ept_vertical != "auto":
             # source vertical datum supplied by the user / survey metadata
             reproject_truth_val = ept_vertical == "geoid"
             print(f"EPT vertical interpretation overridden: {ept_vertical}")
-        elif "dsm" in requested:
-            reproject_truth_val = dsm_functions.confirm_3dep_vertical(dsm_mos_fn)
-        elif "dtm_fill" in requested:
-            reproject_truth_val = dsm_functions.confirm_3dep_vertical(dtm_mos_fill_fn)
-        elif "dtm_no_fill" in requested:
-            reproject_truth_val = dsm_functions.confirm_3dep_vertical(
-                dtm_mos_no_fill_fn
+        else:
+            # The table describes the resource and the check describes this
+            # AOI, so they must agree: a mixed build can differ by area
+            table_record = table_vertical or {
+                "source": "live_check",
+                "reason": "no_resolved_ept",
+            }
+            mosaic_fn = next(
+                (
+                    fn
+                    for product, fn in (
+                        ("dsm", dsm_mos_fn),
+                        ("dtm_fill", dtm_mos_fill_fn),
+                        ("dtm_no_fill", dtm_mos_no_fill_fn),
+                    )
+                    if product in requested
+                ),
+                None,
             )
+            if mosaic_fn is None:
+                # intensity alone has no height for the branch to change
+                vertical_record = {**table_record, "decided_by": "not_needed"}
+            else:
+                measured, inconclusive = None, ""
+                try:
+                    measured = dsm_functions.measure_3dep_vertical(mosaic_fn)
+                except dsm_functions.VerticalCheckInconclusive as exc:
+                    inconclusive = str(exc)
+                vertical_record = provenance.resolve_ept_vertical(
+                    table_record, measured, inconclusive
+                )
+                reproject_truth_val = vertical_record["geoid_referenced"]
+            print(f"EPT vertical decided by: {vertical_record['decided_by']}")
+        _update_processing_metadata(
+            outdir,
+            "ept_vertical_decision",
+            vertical_record,
+            filename_prefix=filename_prefix,
+        )
         # enforce the preflight-selected pipeline: GDAL's own operation
         # selection is not guaranteed to match (it null-ties some pairs)
         height_ct = ept_checks["geoid" if reproject_truth_val else "ellipsoid"][
@@ -1401,6 +1452,21 @@ def rasterize_project(
         # EPSG:3857 target need no warp (previously these were never renamed
         # and the run crashed at the overview stage)
         print("No reprojection required")
+        if input == "EPT_AWS":
+            # No warp runs, so no vertical interpretation is applied and the
+            # AOI is not checked. Heights stay as the EPT holds them, and the
+            # record says so with the table's verdict.
+            _update_processing_metadata(
+                outdir,
+                "ept_vertical_decision",
+                {
+                    **(table_vertical or {"source": "override"}),
+                    "ept_vertical": ept_vertical,
+                    "decided_by": "not_applied",
+                    "reason_not_applied": "EPSG:3857 output is not warped",
+                },
+                filename_prefix=filename_prefix,
+            )
         # rename the temp files to the final output names
         if "dsm" in requested:
             dsm_functions.rename_rasters(dsm_mos_fn, dsm_reproj)

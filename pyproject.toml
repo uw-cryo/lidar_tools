@@ -121,6 +121,10 @@ mypy = ">=1.19.0,<2"
 pytest = ">=9.0.2,<10"
 ruff = ">=0.14.8,<0.15"
 
+[tool.pixi.feature.dev.pypi-dependencies]
+# The census command classifies CRS labels with groundcontrol; no other command needs it.
+groundcontrol = { git = "https://github.com/uw-cryo/groundcontrol.git", tag = "v0.4.1" }
+
 # The following section is for building .conda packages
 # NOTE: A lot of this is duplicated from [project] which used for pypi packages
 # This is a 'preview' feature so likely will change rapidly
