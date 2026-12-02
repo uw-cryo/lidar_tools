@@ -908,10 +908,13 @@ def rasterize_project(
             if not table_vertical["usable"]:
                 raise ValueError(
                     f"EPT resource {resolved_ept_name} holds heights in feet "
-                    f"labeled as meters ({table_vertical['verdict']}, see "
+                    "labeled as meters, in all or in part "
+                    f"({table_vertical['verdict']}, "
+                    f"{table_vertical['verdict_basis']}, see "
                     "docs/3dep_datum_provenance.md section 9). Neither the "
-                    "geoid nor the ellipsoid warp gives a correct height, so "
-                    "use the published LAZ."
+                    "geoid nor the ellipsoid warp gives a correct height "
+                    "there, so use the published LAZ, or set ept_vertical "
+                    "after checking that the AOI lies outside the part in feet."
                 )
 
     # TODO: create EPT for local laz for common workflow? https://github.com/uw-cryo/lidar_tools/issues/14#issuecomment-3076045321

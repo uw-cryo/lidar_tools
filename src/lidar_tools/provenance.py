@@ -35,6 +35,9 @@ GEOID_REFERENCED = {
 }
 # Heights in feet labeled as meters: neither warp branch gives a correct height.
 FEET_VERDICTS = ("feet_as_meters", "feet_as_meters_geoid_applied")
+# A mixed row with this basis holds scaled and unscaled sources together, so a
+# part of the resource is in feet labeled as meters.
+MIXED_UNITS_BASIS = "sources_differ_units"
 
 
 @lru_cache(maxsize=1)
@@ -85,7 +88,8 @@ def ept_vertical_decision(ept_name: str, etag: str | None = None) -> dict:
         row applies and "live_check" otherwise, with the cause in ``reason``.
         ``geoid_referenced`` is True for geoid-referenced heights, False for ellipsoidal
         heights and None when the table cannot say. ``usable`` is False for
-        heights in feet, which no warp branch handles correctly. An unreadable
+        heights in feet, in the whole resource or in a part of it, which no
+        warp branch handles correctly. An unreadable
         ETag keeps that refusal, because the build has most likely not changed.
     """
     live = current_ept_etag(ept_name) if etag is None else etag
@@ -108,7 +112,10 @@ def ept_vertical_decision(ept_name: str, etag: str | None = None) -> dict:
     )
     if live and live != row["ept_etag"]:
         return {**record, "reason": "etag_changed"}
-    if row["ept_vertical"] in FEET_VERDICTS:
+    if row["ept_vertical"] in FEET_VERDICTS or (
+        row["ept_vertical"] == "mixed"
+        and row["ept_vertical_basis"] == MIXED_UNITS_BASIS
+    ):
         return {**record, "source": "table", "usable": False}
     if not live:
         return {**record, "reason": "etag_unreadable"}

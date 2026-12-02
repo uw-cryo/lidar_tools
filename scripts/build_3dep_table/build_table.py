@@ -141,12 +141,12 @@ for _, c in d[d.ept_name != ""].iterrows():
         if q is not None and g is not None
     ]
     wins = [(q, g) for q, g in pairs if abs(g) >= 6]
-    if (
-        (s["n_grid"] and s["n_no_grid"])
-        or (s["n_z_moved"] and s["n_z_kept"])
-        # Scaled and unscaled sources: a part in feet can be labeled as meters
-        or (s["n_z_other"] and s["n_z_kept"])
-    ):
+    if s["n_z_other"] and s["n_z_kept"]:
+        # Scaled and unscaled sources: one part holds feet labeled as meters,
+        # and the check of an AOI cannot be relied on to find it, so a run
+        # refuses this basis
+        v, conf = "mixed", "sources_differ_units"
+    elif (s["n_grid"] and s["n_no_grid"]) or (s["n_z_moved"] and s["n_z_kept"]):
         v, conf = "mixed", "sources_differ"
     elif any(abs(q) < 3 for q, _ in wins) and any(abs(q - g) < 3 for q, g in wins):
         v, conf = "mixed", "windows_differ"

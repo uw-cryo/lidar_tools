@@ -147,6 +147,39 @@ def test_feet_rows_are_not_usable(verdict):
     assert out["geoid_referenced"] is None
 
 
+MIXED_IN_UNITS = (
+    "USGS_LPC_WI_VilasCo_2013_LAS_2019",
+    "FL_FranklinCo_2007",
+    "FL_OkaloosaCo_2008",
+)
+
+
+@pytest.mark.parametrize("name", MIXED_IN_UNITS)
+def test_a_resource_mixed_in_units_is_not_usable(name):
+    out = provenance.ept_vertical_decision(name, provenance.ept_row(name)["ept_etag"])
+    assert out["usable"] is False
+    assert out["geoid_referenced"] is None
+    assert provenance.ept_vertical_decision(name, "")["usable"] is False
+
+
+def test_only_the_three_known_resources_are_mixed_in_units():
+    _, rows = provenance._load()
+    found = {
+        name
+        for name, row in rows.items()
+        if row["ept_vertical_basis"] == provenance.MIXED_UNITS_BASIS
+    }
+    assert found == set(MIXED_IN_UNITS)
+
+
+def test_a_resource_mixed_in_geoid_goes_to_the_check():
+    name = "ARRA-CA_GoldenGate_2010"
+    out = provenance.ept_vertical_decision(name, provenance.ept_row(name)["ept_etag"])
+    assert out["usable"] is True
+    assert out["source"] == "live_check"
+    assert out["reason"] == "verdict_mixed"
+
+
 def test_feet_row_with_changed_etag_returns_to_the_live_check():
     out = provenance.ept_vertical_decision(_name("feet_as_meters"), "rebuilt")
     assert out["usable"] is True
