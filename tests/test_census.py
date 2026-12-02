@@ -193,3 +193,27 @@ def test_position_rejects_degrees_outside_us_longitudes():
     assert c.position_lonlat(8.69, 48.27, "") == (None, None)
     assert c.position_lonlat(144.8, 13.4, "") == (144.8, 13.4)
     assert c.position_lonlat(-156.9, 21.1, "") == (-156.9, 21.1)
+
+
+def test_read_wesm_raises_on_an_http_error(monkeypatch):
+    class Reply:
+        content = b"<Error><Code>AccessDenied</Code></Error>"
+
+        def raise_for_status(self):
+            raise c.requests.HTTPError("403")
+
+    monkeypatch.setattr(c.requests, "get", lambda *a, **k: Reply())
+    with pytest.raises(c.requests.HTTPError):
+        c.read_wesm("https://example.invalid/WESM.csv")
+
+
+def test_onemeter_select_limits_the_directories_read():
+    class Client:
+        def list_keys(self, prefix, delimiter="/"):
+            if prefix == c.ONEMETER_PREFIX:
+                return [], [f"{c.ONEMETER_PREFIX}{n}/" for n in ("A", "B", "C")]
+            return [], []
+
+    out = c.read_onemeter_directories(Client(), select=lambda names: ["B"])
+    assert list(out) == ["B"]
+    assert out["B"]["n_sampled"] == 0

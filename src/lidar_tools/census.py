@@ -424,17 +424,20 @@ def read_header(client: _Client, row: dict) -> dict:
     return out
 
 
-def read_onemeter_directories(client: _Client, samples: int = 3) -> dict:
+def read_onemeter_directories(client: _Client, samples: int = 3, select=None) -> dict:
     """
     Read the label of the first, middle and last tile in each 1 m directory.
 
     Returns ``{directory: {"n_sampled", "realizations", "crs_names",
     "sentence"}}``. A tile that cannot be opened counts as unplaceable.
+    ``select`` takes the listed directory names and returns the ones to read.
     """
     import rasterio
 
     _, prefixes = client.list_keys(ONEMETER_PREFIX)
     names = [p[len(ONEMETER_PREFIX) :].strip("/") for p in prefixes]
+    if select is not None:
+        names = select(names)
 
     def read(name: str) -> tuple[str, dict]:
         keys, _ = client.list_keys(f"{ONEMETER_PREFIX}{name}/TIFF/", delimiter=None)
@@ -622,7 +625,10 @@ def assemble_row(row: dict, header: dict, ept: dict, onemeter: dict) -> dict:
 def read_wesm(source: str = WESM_CSV_URL) -> tuple[list[dict], str]:
     """Return WESM rows and the SHA-256 of the exact bytes read."""
     if source.startswith("http"):
-        data = requests.get(source, timeout=TIMEOUT * 5).content
+        reply = requests.get(source, timeout=TIMEOUT * 5)
+        # An error page would otherwise parse as an empty or malformed census
+        reply.raise_for_status()
+        data = reply.content
     else:
         data = Path(source).read_bytes()
     text = data.decode("utf-8-sig")
@@ -674,7 +680,9 @@ def census(
         Concurrent workunit reads. Indexes are parsed in memory and never
         written to disk.
     partial
-        JSONL path that holds finished rows, so an interrupted run resumes.
+        JSONL path that holds finished rows, so an interrupted run resumes. It is
+        removed, with the 1 m directory cache beside it, when a run completes
+        with no read errors.
     """
     try:
         import groundcontrol  # noqa: F401
@@ -707,15 +715,33 @@ def census(
     positions = {
         name: (point.x, point.y) for name, point in zip(ept_index["name"], centers)
     }
+    names = list(ept_index["name"])
+    select = None
+    if workunits:
+        # A restricted run reads only the resources and directories its rows join
+        wanted = set()
+        for row in rows:
+            try:
+                wanted.add(resolve_ept_resource(row["workunit"], ept_index)["ept_name"])
+            except LookupError:
+                pass
+        names = [n for n in names if n in wanted]
+
+        def select(listed: list[str]) -> list[str]:
+            joined = {join_onemeter(r, dict.fromkeys(listed))[0] for r in rows}
+            return sorted(joined - {""})
+
     with ThreadPoolExecutor(workers) as pool:
-        names = list(ept_index["name"])
         ept_info = dict(zip(names, pool.map(lambda n: read_ept(client, n), names)))
+    # The directory cache serves an interrupted full run only. It is removed
+    # with the partial file when the census completes.
     onemeter_cache = partial_path.with_suffix(".onemeter.json")
-    if onemeter_cache.exists():
+    if onemeter_cache.exists() and not workunits:
         directories = json.loads(onemeter_cache.read_text())
     else:
-        directories = read_onemeter_directories(client)
-        onemeter_cache.write_text(json.dumps(directories))
+        directories = read_onemeter_directories(client, select=select)
+        if not workunits:
+            onemeter_cache.write_text(json.dumps(directories))
 
     def fresh_ept(workunit: str) -> dict:
         try:
@@ -787,6 +813,11 @@ def census(
     write_ept_table(Path(output).with_suffix(".ept.csv"), meta, ept_info, joined)
     if sum(r["wesm_status"] == "current" for r in table) + len(errors) != len(rows):
         raise RuntimeError("census row count does not match the WESM rows requested")
+    if not errors:
+        # The checkpoint and the directory cache resume an interrupted run. Kept
+        # after a complete one, they would make the next census republish this one.
+        partial_path.unlink(missing_ok=True)
+        onemeter_cache.unlink(missing_ok=True)
     return {**meta, "errors": errors, "removed": removed}
 
 

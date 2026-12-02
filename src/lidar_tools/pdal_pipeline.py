@@ -1452,6 +1452,21 @@ def rasterize_project(
         # EPSG:3857 target need no warp (previously these were never renamed
         # and the run crashed at the overview stage)
         print("No reprojection required")
+        if input == "EPT_AWS":
+            # No warp runs, so no vertical interpretation is applied and the
+            # AOI is not checked. Heights stay as the EPT holds them, and the
+            # record says so with the table's verdict.
+            _update_processing_metadata(
+                outdir,
+                "ept_vertical_decision",
+                {
+                    **(table_vertical or {"source": "override"}),
+                    "ept_vertical": ept_vertical,
+                    "decided_by": "not_applied",
+                    "reason_not_applied": "EPSG:3857 output is not warped",
+                },
+                filename_prefix=filename_prefix,
+            )
         # rename the temp files to the final output names
         if "dsm" in requested:
             dsm_functions.rename_rasters(dsm_mos_fn, dsm_reproj)
